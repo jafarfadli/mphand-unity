@@ -14,16 +14,23 @@ public static class HandClassifier
 
     // Ambang sudut (derajat). Jari dianggap berdiri kalau sudut > ini.
     const float FINGER_STRAIGHT = 155f;
-    const float THUMB_STRAIGHT  = 150f;
+
+    // Ambang "jempol menjauh dari telapak". Ini yang membedakan jempol terbuka dari
+    // jempol yang dilipat menyilang waktu mengepal. Naikkan kalau mengepal masih
+    // kebaca 1, turunkan kalau jempol terbuka kebaca 0.
+    const float THUMB_EXTEND_RATIO = 1.0f;
+
+    // Ambang kelurusan jempol: bentang lurus pangkal->ujung dibagi total panjang ruas.
+    // Sengaja longgar — tugas nolak kepalan sudah dipegang THUMB_EXTEND_RATIO, jadi
+    // ambang ini cukup buat nyaring jempol yang benar-benar menggulung.
+    const float THUMB_STRAIGHTNESS = 0.75f;
 
     // Hasil urutannya: [jempol, telunjuk, tengah, manis, kelingking]
     public static bool[] FingersUp(IReadOnlyList<NormalizedLandmark> lm)
     {
         var up = new bool[5];
 
-        // Jempol: harus lurus DAN menjauh dari telapak (biar fist/tuck kebaca turun)
-        up[0] = Angle(lm[1], lm[2], lm[3]) > THUMB_STRAIGHT
-                && Angle(lm[2], lm[3], lm[4]) > THUMB_STRAIGHT;
+        up[0] = ThumbExtended(lm) && ThumbStraightness(lm) > THUMB_STRAIGHTNESS;
 
         for (int f = 0; f < 4; f++)
         {
@@ -64,11 +71,33 @@ public static class HandClassifier
         return Mathf.Acos(cos) * Mathf.Rad2Deg;
     }
 
-    // Jempol "keluar" kalau ujung (4) lebih jauh dari pangkal telunjuk (5)
-    // dibanding sendi MCP jempol (2). Rasio, jadi tahan ukuran/jarak tangan.
-    static bool ThumbSplayed(IReadOnlyList<NormalizedLandmark> lm)
+    // Jempol yang dilipat menyilang telapak waktu mengepal itu tetap LURUS, jadi
+    // kelurusan doang nggak bisa bedain. Yang beda arah ujungnya:
+    //   - terbuka  : ujung (4) menjauh dari pangkal kelingking (17)
+    //   - mengepal : ujung menyilang telapak sampai lebih dekat ke 17 daripada sendi IP (3)
+    // Dibandingkan sebagai rasio, jadi tahan ukuran tangan dan jarak ke kamera.
+    static bool ThumbExtended(IReadOnlyList<NormalizedLandmark> lm)
     {
-        return Dist(lm[4], lm[5]) > Dist(lm[2], lm[5]) * 1.1f;
+        float ipToPinky = Dist(lm[3], lm[17]);
+        if (ipToPinky < 1e-6f) return false;
+        return Dist(lm[4], lm[17]) / ipToPinky > THUMB_EXTEND_RATIO;
+    }
+
+    // Kelurusan jempol: jarak lurus pangkal (1) ke ujung (4) dibagi total panjang
+    // ruas 1->2->3->4. Hasilnya 1.0 kalau lurus sempurna, makin kecil kalau menekuk.
+    //
+    // Ini menggantikan pengecekan sudut per sendi. Sudut itu nggak bertanda: nilainya
+    // sama-sama turun dari 180 baik waktu jempol menekuk ke depan MAUPUN melengkung ke
+    // belakang (hyperextension). Jadi jempol yang direntangkan maksimal — yang memang
+    // agak bengkok ke belakang — ikut jatuh di bawah ambang dan kebaca nutup.
+    // Rasio ini jauh lebih toleran ke lengkungan ringan (kira-kira sampai 38 derajat per
+    // sendi, dibanding 30 derajat pakai sudut) tapi tetap menolak jempol yang benar-benar
+    // menekuk, karena lengkungannya terakumulasi di sepanjang rantai ruas.
+    static float ThumbStraightness(IReadOnlyList<NormalizedLandmark> lm)
+    {
+        float chain = Dist(lm[1], lm[2]) + Dist(lm[2], lm[3]) + Dist(lm[3], lm[4]);
+        if (chain < 1e-6f) return 0f;
+        return Dist(lm[1], lm[4]) / chain;
     }
 
     static float Dist(NormalizedLandmark a, NormalizedLandmark b)

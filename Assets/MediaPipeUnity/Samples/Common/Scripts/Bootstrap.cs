@@ -35,8 +35,7 @@ namespace Mediapipe.Unity.Sample
 
       Debug.Log("Setting global flags...");
       _appSettings.ResetGlogFlags();
-      Glog.Initialize("MediaPipeUnityPlugin");
-      _isGlogInitialized = true;
+      InitializeGlog();
 
       Debug.Log("Initializing AssetLoader...");
       switch (_appSettings.assetLoaderType)
@@ -87,6 +86,29 @@ namespace Mediapipe.Unity.Sample
       ImageSourceProvider.Switch(_appSettings.defaultImageSource);
 
       isFinished = true;
+    }
+
+    // glog cuma boleh diinisialisasi sekali per proses. Di Editor, native library-nya
+    // tetap ke-load walaupun Play mode distop, jadi kalau Glog.Shutdown() nggak sempat
+    // jalan (mis. Play sebelumnya berhenti nggak wajar), Initialize berikutnya balik
+    // dengan status Aborted — dan tanpa penanganan, seluruh pipeline gagal start terus
+    // sampai Editor di-restart.
+    //
+    // Init glog itu cuma buat logging, bukan syarat jalannya deteksi. Jadi kalau
+    // gagalnya karena sudah pernah diinisialisasi, cukup diperingatkan lalu lanjut.
+    private void InitializeGlog()
+    {
+      try
+      {
+        Glog.Initialize("MediaPipeUnityPlugin");
+        _isGlogInitialized = true;
+      }
+      catch (MediaPipeException e)
+      {
+        // Sengaja nggak nge-set _isGlogInitialized, biar Shutdown nanti nggak dipanggil
+        // untuk sesuatu yang bukan kita yang inisialisasi.
+        Debug.LogWarning($"Melewati inisialisasi glog (kemungkinan sudah diinisialisasi Play sebelumnya): {e.Message}");
+      }
     }
 
     private void DecideInferenceMode()
